@@ -10,7 +10,7 @@ const words = (s) => s.split(/\s+/).filter(Boolean).length;
 const iconOk = (name) => icons[name.replace(/(^|-)(\w)/g, (_, __, ch) => ch.toUpperCase())];
 // How many reveal lines a visual needs. Piece k appears at the k-th reveal.
 const pieces = (v) =>
-  ({ flow: v.items, icons: v.items, compare: v.items, piles: v.items, cycle: v.items, stats: v.items, sequence: v.steps, keys: v.items, layers: v.items, chat: v.items, drag: v.stops, files: v.links, tree: v.paths, lifecycle: v.events })[v.type]?.length ??
+  ({ flow: v.items, icons: v.items, compare: v.items, piles: v.items, cycle: v.items, stats: v.items, sequence: v.steps, keys: v.items, layers: v.items, chat: v.items, drag: v.stops, files: v.links, tree: v.paths, lifecycle: v.events, mapping: v.links, trace: v.steps })[v.type]?.length ??
   ({
     terminal: v.highlight?.length ?? 0,
     browser: v.highlight?.length ?? 0,
@@ -28,6 +28,9 @@ const pieces = (v) =>
     url: v.parts?.length + (v.to ? 1 : 0),
     sieve: v.gates?.length + 1,
     form: v.fields?.some((f) => f.error) ? 4 : 3,
+    buffer: 1,
+    state: v.steps?.length,
+    fanout: 3,
   })[v.type];
 
 let failed = false;
@@ -75,8 +78,11 @@ for (const episode of episodes) {
         if ((path.lang ?? 0) >= (v.langs?.length ?? 1)) errors.push(`${at}: tree path uses a missing language`);
       }
     }
+    for (const icon of v?.type === "lifecycle" ? v.lanes.map((l) => l.endIcon).filter(Boolean) : []) if (!iconOk(icon)) errors.push(`${at}: unknown Lucide icon "${icon}"`);
     if (v?.type === "lifecycle")
       for (const lane of v.lanes) if (!v.events[lane.from] || (lane.to !== undefined && !(lane.to > lane.from && v.events[lane.to]))) errors.push(`${at}: lifecycle lane "${lane.label}" points at a missing event`);
+    for (const link of v?.type === "mapping" ? v.links : [])
+      if (!v.from[link.from] || !v.to[link.to]) errors.push(`${at}: a mapping link points at a missing field`);
     const rows = v?.lines ?? v?.rows ?? slide.code?.split("\n") ?? [];
     for (const i of (v?.highlight ?? slide.highlight ?? []).flat())
       if (i < 0 || i >= rows.length) errors.push(`${at}: highlight line ${i} doesn't exist`);

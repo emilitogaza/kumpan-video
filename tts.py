@@ -16,6 +16,7 @@ import sys
 import wave
 from pathlib import Path
 
+import mlx.core as mx
 import numpy as np
 from mlx_audio.tts.utils import load_model
 
@@ -112,6 +113,7 @@ for scene in script["scenes"]:
             # The pipeline under model.generate, which also says when each word starts (mlx-audio is pinned).
             pipeline = pipeline or load_model(MODEL)._get_pipeline(lang)
             audio, words = speak(pipeline, spoken, voice, speed)
+            mx.clear_cache()  # MLX keeps its buffers otherwise, which reached 12 GB after one episode
             tmp = path.with_suffix(".part")  # a crash mid-write never leaves half a file in the cache
             with wave.open(str(tmp), "wb") as w:
                 w.setnchannels(1)

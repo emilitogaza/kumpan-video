@@ -2,7 +2,7 @@ import type React from "react";
 import { Html5Audio, interpolate, random, Sequence, staticFile, useVideoConfig } from "remotion";
 import { clamp } from "./brand";
 import type { Line, Scene } from "./Episode";
-import { formTiming, promptTiming, raceTiming, streamTiming, toolTiming } from "./visuals";
+import { bufferTiming, formTiming, promptTiming, raceTiming, streamTiming, toolTiming } from "./visuals";
 
 // How loud each sound plays. The files all peak at full scale (sounds.py) and Kokoro's voices peak
 // around -8 dB, so these keep every effect well under them: you should feel the sounds more than hear
@@ -41,6 +41,7 @@ const cues = (scenes: Scene[], duration: number): Cue[] => {
     }
     if (v?.type === "terminal") keys(start + 0.2, start + 1, v.command.length);
     if (v?.type === "url") keys(start + 0.3, start + 1.1, v.url.length);
+    if (v?.type === "buffer") for (const s of bufferTiming(v, at)) out.push({ file: "key", at: start + s, volume: LEVEL.key * 1.2 });
     if (v?.type === "form") for (const [j, f] of formTiming(v, at).entries()) keys(start + f.from, start + f.to, v.fields[j].value.length);
     // A soft tick as each tool step or race lane finishes, and a click for each streamed chunk.
     if (v?.type === "chat")

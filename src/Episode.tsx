@@ -19,7 +19,7 @@ import { CodeBlock, type Visual, VisualView } from "./visuals";
 // The shape of props.json. tts.py writes it from course.json and the episode script, and adds the timings in seconds.
 // `words` is when each word of `text` starts, in seconds from the start of the line, from Kokoro.
 export type Line = { host: string; text: string; reveal?: boolean; drop?: boolean; file: string; start: number; seconds: number; words?: number[] };
-type Slide = { title: string; kinetic?: boolean; purple?: boolean; bullets?: string[]; code?: string; highlight?: number[][]; visual?: Visual };
+type Slide = { title: string; kinetic?: boolean; purple?: boolean; bullets?: string[]; code?: string; file?: string; line?: number; highlight?: number[][]; visual?: Visual };
 export type Scene = { slide: Slide; start: number; end: number; lines: Line[] };
 type Hosts = Record<string, { name: string }>;
 type Data = { course: { title: string; hosts: Hosts; sound?: boolean }; title: string; duration: number; scenes: Scene[] };
@@ -292,7 +292,7 @@ const SlideView: React.FC<{ slide: Slide; seconds: number; lines: Line[] }> = ({
             <div style={{ flex: "none", width: side, display: "flex", justifyContent: "center" }}>
               {slide.code ? (
                 <div style={rise(t, 0.4)}>
-                  <CodeBlock code={slide.code} highlight={slide.highlight} t={t} at={at} width={side} />
+                  <CodeBlock code={slide.code} highlight={slide.highlight} file={slide.file} line={slide.line} t={t} at={at} width={side} />
                 </div>
               ) : (
                 <VisualView visual={slide.visual!} t={t} at={at} width={side} />

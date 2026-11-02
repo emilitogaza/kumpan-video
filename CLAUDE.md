@@ -118,6 +118,8 @@ fonts, outlines, shadows or wobble.
   empty pill, card or tile as the slide opens, and fill each one at its reveal (`shell` in `src/brand.tsx`).
 - **Code highlight**: a slide with `code` can add `"highlight": [[line indexes], …]`. Group k lights
   up at the k-th reveal and the other lines dim, so the hosts can walk through a snippet.
+- **Real files**: a slide with `code` can add `"file": "src/foo.ts"` to name it in the window's title bar
+  and `"line": 12` to number the lines from there. Use both when the course is about a real codebase.
 - **Purple slide**: `"purple": true` gives one slide a solid purple panel and white type. Keep it for
   the one punchline of a video, usually a kinetic call to action at the end.
 - **Music drop**: `"drop": true` on a line cuts the music half a second before it, and the music comes
@@ -169,6 +171,11 @@ mechanism the hosts are describing.
 | `lifecycle` | events along a line with a playhead that springs from one to the next; lanes are born at an event and grow behind it, end with a check, or never end and run off the edge | what lives how long: preview deploys and database branches per pull request, sessions, caches | `events: [{label}]` (2–5), `lanes: [{label, from, to?, note?, endIcon?}]` (≤ 4, event indexes); one reveal per event |
 | `sieve` | items in a row fall through gates one by one; the one a gate catches lands on it, turns red and is struck out, the rest reach the end, which lights up | filters and checks in order: spam protection, validation, CI gates | `items: [{label, stop?}]` (≤ 5, `stop` a gate index), `gates: [{icon, label}]` (≤ 4), `end: {icon, label}`; one reveal per gate, plus one for the end |
 | `form` | a form that types its values in, marks wrong fields red, gets fixed and spins while sending, then turns into its confirmation | what a visitor sees when they submit a form | `fields: [{label, value, error?, fixed?}]` (≤ 4), `button`, `sending?`, `done`; reveals: type, errors (if any), send, done |
+| `buffer` | chunks of text arrive one at a time in a dark pill, join a buffer, and every complete line leaves as a card below with its `type` (or `field`) as a pill; the tail after the last newline waits; newlines show as ⏎ | reading a stream line by line: NDJSON, logs, why you buffer | `chunks: []` (2–5, cut lines mid-way on purpose, `\n` ends a line), `field?`; 1 reveal starts it, a chunk every 1.8 s |
+| `state` | a component's state listed as name: value beside a render counter; at each reveal one value changes (old struck out, new in purple), the counter ticks up and a note says what the screen shows | React state, what a re-render is, a UI moving through states | `vars: [{name, value}]` (≤ 5), `steps: [{set, to, note?}]` (`set` a var index), `screen?`; one reveal per step |
+| `fanout` | one dark call at the top sends a request to every card below; each answers in turn (or fails red) and the answers flow into one result bar | a call that goes to several places at once and merges: `Promise.all`, multi-tenant search | `from`, `items: [{label, note?, count?, fail?}]` (2–5), `result`; 3 reveals: send, answer, merge |
+| `mapping` | fields on the left, fields on the right, links drawn one by one that fill the field they land on; a `wrong` link is red; the newest link's note shows underneath | what a mapper or adapter does, renaming and translating fields | `titles: [left, right]`, `from: [{name, value?}]`, `to: [{name, value?}]`, `links: [{from, to, value?, wrong?, note?}]`; one reveal per link |
+| `trace` | files down the left light up one at a time while a dark window on the right shows what the data looks like at that step | following one request through the code | `title?`, `steps: [{file, note?, data}]` (≤ 7, `data` may have several lines); one reveal per step |
 
 Beside bullets, code-like visuals (`code`, `terminal`, `browser`, `erase`, `prompt`, `stream`, `chat`) get a wider column and the
 bullets get slightly smaller text.

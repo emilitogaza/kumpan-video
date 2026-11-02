@@ -39,7 +39,12 @@ export type Visual =
   | { type: "tree"; nodes: { label: string; parent?: number; slugs: string[] }[]; paths: { node: number; lang?: number }[]; langs?: { prefix: string; label: string }[] }
   | { type: "lifecycle"; events: { label: string }[]; lanes: { label: string; from: number; to?: number; note?: string; endIcon?: string }[] }
   | { type: "sieve"; items: { label: string; stop?: number }[]; gates: Item[]; end: Item }
-  | { type: "form"; fields: { label: string; value: string; error?: string; fixed?: string }[]; button: string; sending?: string; done: string };
+  | { type: "form"; fields: { label: string; value: string; error?: string; fixed?: string }[]; button: string; sending?: string; done: string }
+  | { type: "buffer"; chunks: string[]; field?: string }
+  | { type: "state"; vars: { name: string; value: string }[]; steps: { set: number; to: string; note?: string }[]; screen?: string }
+  | { type: "fanout"; from: string; items: { label: string; note?: string; count?: string; fail?: boolean }[]; result: string }
+  | { type: "mapping"; titles: [string, string]; from: { name: string; value?: string }[]; to: { name: string; value?: string }[]; links: { from: number; to: number; value?: string; wrong?: boolean; note?: string }[] }
+  | { type: "trace"; title?: string; steps: { file: string; note?: string; data: string }[] };
 type Props<V extends Visual = Items> = { visual: V; t: number; at: (k: number) => number; width: number };
 type Of<T extends Visual["type"]> = Props<Extract<Visual, { type: T }>>;
 
@@ -104,6 +109,16 @@ export const VisualView: React.FC<Props<Visual>> = ({ visual, ...rest }) => {
       return <Sieve visual={visual} {...rest} />;
     case "form":
       return <Form visual={visual} {...rest} />;
+    case "buffer":
+      return <Buffer visual={visual} {...rest} />;
+    case "state":
+      return <State visual={visual} {...rest} />;
+    case "fanout":
+      return <Fanout visual={visual} {...rest} />;
+    case "mapping":
+      return <Mapping visual={visual} {...rest} />;
+    case "trace":
+      return <Trace visual={visual} {...rest} />;
     default:
       throw new Error(`Unknown visual type "${(visual as { type: string }).type}"`);
   }
@@ -470,15 +485,18 @@ const Window: React.FC<{ width: number; font: number; title?: React.ReactNode; w
   </div>
 );
 
-// The `code` on a slide. Highlight groups light up as the hosts walk through it.
-export const CodeBlock: React.FC<{ code: string; highlight?: number[][]; t: number; at: (k: number) => number; width: number }> = ({ code, highlight, t, at, width }) => {
+// The `code` on a slide. Highlight groups light up as the hosts walk through it. `file` names the real file in the
+// window's title bar, and `line` numbers the lines from there.
+export const CodeBlock: React.FC<{ code: string; highlight?: number[][]; file?: string; line?: number; t: number; at: (k: number) => number; width: number }> = ({ code, highlight, file, line, t, at, width }) => {
   const lines = code.split("\n");
   const style = litLines(highlight, t, at);
+  const gutter = line === undefined ? 0 : String(line + lines.length - 1).length + 2;
   return (
-    <Window width={width} font={fitFont(width, Math.max(...lines.map((l) => l.length)))}>
-      {lines.map((line, i) => (
+    <Window width={width} font={Math.min(fitFont(width, gutter + Math.max(...lines.map((l) => l.length))), Math.floor(410 / lines.length))} title={file}>
+      {lines.map((text, i) => (
         <div key={i} style={style(i)}>
-          {line || " "}
+          {line !== undefined && <span style={{ color: c.body }}>{String(line + i).padStart(gutter - 2)}{"  "}</span>}
+          {text || " "}
         </div>
       ))}
     </Window>
@@ -1812,7 +1830,7 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
   const { items, gates, end } = visual;
   const G = gates.length;
   const n = items.length;
-  const side = Math.min(330, W * 0.28);
+  const side = Math.min(290, W * 0.25);
   const area = W - side;
   const gapX = 16;
   const chipW = (area - (n - 1) * gapX) / n;
@@ -1820,6 +1838,9 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
   const rowH = 128;
   const H = (G + 1) * rowH + 10;
   const size = width >= 1000 ? 24 : 20;
+  // Labels shrink to stay on one line, but never below 20px. Past that they wrap onto two lines instead.
+  const oneLine = Math.min(size, Math.floor((chipW - 70) / (Math.max(...items.map((item) => item.label.length)) * 0.58)));
+  const fit = Math.max(20, oneLine);
   // A gate's tile is there from the start like any empty slot, and its name rises in at its reveal.
   const head = (k: number, icon: string, text: string, top: number, on: number) => (
     <div style={{ position: "absolute", left: 0, width: side - 28, top, height: chipH, display: "flex", alignItems: "center", gap: 18 }}>
@@ -1872,7 +1893,7 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
               ...rise(t, 0.3 + i * 0.06, 32),
             }}
           >
-            <span style={{ ...label, fontSize: size, lineHeight: 1.1, textAlign: "center", color: interpolateColors(red, [0, 1], [interpolateColors(made, [0, 1], [c.ink, a.brand]), a.red]), textDecoration: red > 0.5 ? "line-through" : "none", textDecorationThickness: "0.1em" }}>
+            <span style={{ ...label, fontSize: fit, lineHeight: 1.1, textAlign: "center", whiteSpace: oneLine < 20 ? "normal" : "nowrap", color: interpolateColors(red, [0, 1], [interpolateColors(made, [0, 1], [c.ink, a.brand]), a.red]), textDecoration: red > 0.5 ? "line-through" : "none", textDecorationThickness: "0.1em" }}>
               {item.label}
             </span>
             {red > 0 && <span style={{ display: "grid", scale: red }}><Glyph name="x" size={28} color={a.red} /></span>}
@@ -1936,6 +1957,327 @@ const Form: React.FC<Of<"form">> = ({ visual, t, at, width }) => {
           <Text size={34}>{visual.done}</Text>
         </div>
       )}
+    </div>
+  );
+};
+
+// When each chunk of a `buffer` arrives, from the first reveal. sound.tsx clicks along.
+export const bufferTiming = (visual: { chunks: string[] }, at: (k: number) => number) => visual.chunks.map((_, j) => at(0) + 0.4 + j * 1.8);
+
+// Text that reaches the reader in pieces that don't respect lines, like a streamed response. From reveal 0 the
+// chunks arrive one at a time. Each one joins what was left in the buffer, every complete line leaves as a card
+// below (its `field` value, `type` by default, as a pill), and the part after the last newline waits for the next
+// chunk. Newlines show as ⏎.
+const Buffer: React.FC<Of<"buffer">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1300);
+  const times = bufferTiming(visual, at);
+  const arrived = times.filter((s) => t >= s).length;
+  const cut = 0.8; // how long a chunk sits in the buffer before its complete lines leave
+  // The chunk each line was completed by, and the text left over after every chunk.
+  const doneBy: number[] = [];
+  const left: string[] = [];
+  let acc = "";
+  visual.chunks.forEach((chunk, j) => {
+    acc += chunk;
+    const parts = acc.split("\n");
+    acc = parts.pop() ?? "";
+    for (const line of parts) if (line) doneBy.push(j);
+    left.push(acc);
+  });
+  const allLines = visual.chunks.join("").split("\n").filter(Boolean);
+  const j = arrived - 1;
+  const fresh = j >= 0 && t < times[j] + cut;
+  const before = j > 0 ? left[j - 1] : "";
+  const shown = j < 0 ? "" : fresh ? before + visual.chunks[j] : left[j];
+  const out = allLines.map((line, i) => ({ line, i, at: times[doneBy[i]] + cut })).filter((l) => t >= l.at);
+  const key = new RegExp(`"${visual.field ?? "type"}"\\s*:\\s*"([^"]*)"`);
+  const size = width >= 1000 ? 26 : 22;
+  const mono: React.CSSProperties = { fontFamily: MONO, fontVariantLigatures: "none", fontSize: size, whiteSpace: "pre", overflow: "hidden", textOverflow: "ellipsis" };
+  const mark = (s: string) => s.split("\n").map((part, p, all) => (
+    <React.Fragment key={p}>
+      {part}
+      {p < all.length - 1 && <span style={{ color: a.lilac }}>⏎</span>}
+    </React.Fragment>
+  ));
+  const head = (text: string, style?: React.CSSProperties) => <div style={{ ...label, fontSize: 24, color: c.body, ...style }}>{text}</div>;
+  return (
+    <div style={{ width: W, display: "flex", flexDirection: "column", gap: 18 }}>
+      {head("Arrives", rise(t, 0.3, 24))}
+      <div style={{ height: 76, display: "flex", alignItems: "center", ...rise(t, 0.35, 24) }}>
+        {j >= 0 && (
+          <div key={j} style={{ maxWidth: W, boxSizing: "border-box", padding: "16px 28px", borderRadius: 24, background: c.ink, color: CODE, ...mono, ...rise(t, times[j], 40) }}>
+            {mark(visual.chunks[j])}
+          </div>
+        )}
+      </div>
+      {head("Buffer", rise(t, 0.4, 24))}
+      <div style={{ height: 84, boxSizing: "border-box", display: "flex", alignItems: "center", padding: "0 28px", borderRadius: 24, background: c.white, border: `3px solid ${interpolateColors(fresh ? 1 - prog(t, times[j] + cut - 0.3, 0.3) : 0, [0, 1], [c.white, a.brand])}`, color: c.ink, ...mono, ...rise(t, 0.45, 24) }}>
+        {mark(shown)}
+        <span style={{ color: a.brand, opacity: t % 1 < 0.5 ? 1 : 0 }}>▍</span>
+      </div>
+      {head("Lines, read one by one", { marginTop: 10, ...rise(t, 0.5, 24) })}
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {out.slice(-4).map((l, k, list) => {
+          const lit = k === list.length - 1 ? Math.min(1, spr(t, l.at, 30)) : 0;
+          const value = l.line.match(key)?.[1];
+          return (
+            <div key={l.i} style={{ height: 64, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 20, padding: "0 20px", borderRadius: 22, background: interpolateColors(lit, [0, 1], [c.white, a.brand]), ...rise(t, l.at, 32) }}>
+              {value !== undefined && (
+                <Pill bg={interpolateColors(lit, [0, 1], [a.lilac, c.white])} size={22} style={{ color: a.brand, flex: "none" }}>
+                  {value}
+                </Pill>
+              )}
+              <span style={{ ...mono, fontSize: size - 2, minWidth: 0, color: interpolateColors(lit, [0, 1], [c.body, a.lilac]) }}>{l.line}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// A component's state, and what it shows. `vars` list as name: value. Reveal k applies `steps[k]`: that value
+// changes (the old one leaves struck out, the new one rises in purple), the render counter ticks up, and the
+// step's `note` says what the screen shows now (`screen` before the first step).
+const State: React.FC<Of<"state">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1300);
+  const across = width >= 1000;
+  const n = visual.steps.length;
+  const current = visual.steps.filter((_, k) => t >= at(k)).length - 1;
+  const valueAt = (i: number, upTo: number) => {
+    let value = visual.vars[i].value;
+    for (let k = 0; k <= upTo; k++) if (visual.steps[k].set === i) value = visual.steps[k].to;
+    return value;
+  };
+  const size = across ? 30 : 26;
+  const note = current >= 0 ? visual.steps[current].note : visual.screen;
+  const bump = current >= 0 ? Math.min(1, spr(t, at(current), 22)) : 1;
+  return (
+    <div style={{ width: W, display: "flex", flexDirection: across ? "row" : "column", gap: 40, alignItems: across ? "center" : "stretch" }}>
+      <div style={{ flex: across ? "0 0 54%" : "none", boxSizing: "border-box", padding: "30px 36px", borderRadius: 36, background: c.white, display: "flex", flexDirection: "column", gap: 10, ...rise(t, 0.3, 48) }}>
+        <div style={{ ...label, fontSize: 24, color: c.body, marginBottom: 6 }}>State</div>
+        {visual.vars.map((v, i) => {
+          const changed = current >= 0 && visual.steps[current].set === i;
+          const lit = changed ? newest(t, at, current, n) : 0;
+          const old = changed ? valueAt(i, current - 1) : null;
+          const gone = changed ? prog(t, at(current), 0.5) : 1;
+          return (
+            <div key={i} style={{ height: 60, display: "flex", alignItems: "center", gap: 16, margin: "0 -16px", padding: "0 16px", borderRadius: 18, background: `rgba(208, 206, 255, ${0.6 * lit})`, fontFamily: MONO, fontVariantLigatures: "none", fontSize: size, whiteSpace: "nowrap", ...rise(t, 0.35 + i * 0.06, 24) }}>
+              <span style={{ color: c.body }}>{v.name}:</span>
+              <span style={{ display: "grid" }}>
+                {old !== null && gone < 1 && (
+                  <span style={{ gridArea: "1 / 1", color: a.red, textDecoration: "line-through", opacity: 1 - gone, translate: `0 ${-24 * gone}px` }}>{old}</span>
+                )}
+                <span key={changed ? current : "same"} style={{ gridArea: "1 / 1", color: changed ? a.brand : c.ink, ...(changed ? rise(t, at(current) + 0.15, 24) : {}) }}>
+                  {valueAt(i, current)}
+                </span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: across ? "flex-start" : "center", gap: 22, ...rise(t, 0.45, 48) }}>
+        <div style={{ scale: 1 + 0.12 * Math.sin(Math.PI * bump), transformOrigin: across ? "0 50%" : "50% 50%" }}>
+          <Pill bg={a.brand} size={30} style={{ color: c.white }}>
+            <Glyph name="refresh-cw" size={30} color={a.lilac} />
+            Render {current + 2}
+          </Pill>
+        </div>
+        {note && (
+          <Text key={current} size={34} style={{ textAlign: across ? "left" : "center", lineHeight: 1.25, ...(current >= 0 ? rise(t, at(current) + 0.25, 24) : {}) }}>
+            {note}
+          </Text>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// One call going out to several places at once and coming back as one list. Reveal 0 sends a request from `from` to
+// every item, reveal 1 brings the answers back (an item with `fail` turns red), and reveal 2 merges them into `result`,
+// which turns red too if anything failed.
+const Fanout: React.FC<Of<"fanout">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1300);
+  const n = visual.items.length;
+  const gap = 28;
+  const cardW = (W - (n - 1) * gap) / n;
+  const [topH, cardH, endH, space] = [92, 148, 92, 118];
+  const cardTop = topH + space;
+  const endTop = cardTop + cardH + space;
+  const H = endTop + endH;
+  const x = (i: number) => (i + 0.5) * (cardW + gap) - gap / 2;
+  const failed = visual.items.some((item) => item.fail);
+  const answer = (i: number) => at(1) + (n > 1 ? (0.9 * i) / (n - 1) : 0);
+  const merged = prog(t, at(2), 0.5);
+  // A dot that runs along a curve between two heights while `p` goes from 0 to 1.
+  const point = (x0: number, y0: number, x1: number, y1: number, p: number) => {
+    const m = (y0 + y1) / 2;
+    const u = 1 - p;
+    return [u ** 3 * x0 + 3 * u * u * p * x0 + 3 * u * p * p * x1 + p ** 3 * x1, u ** 3 * y0 + 3 * u * u * p * m + 3 * u * p * p * m + p ** 3 * y1];
+  };
+  const mono: React.CSSProperties = { fontFamily: MONO, fontVariantLigatures: "none" };
+  return (
+    <div style={{ position: "relative", width: W, height: H }}>
+      <svg width={W} height={H} fill="none" strokeWidth={4} strokeLinecap="round" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+        {visual.items.map((item, i) => {
+          const out = Math.min(1, spr(t, at(0), 30));
+          const back = Math.min(1, spr(t, answer(i), 30));
+          const mid = cardTop - space / 2;
+          const low = endTop - space / 2;
+          const color = item.fail ? a.red : a.brand;
+          const [dotX, dotY] = point(W / 2, topH, x(i), cardTop, prog(t, at(0) + 0.1, 0.9));
+          return (
+            <g key={i}>
+              <path d={`M${W / 2} ${topH} C${W / 2} ${mid}, ${x(i)} ${mid}, ${x(i)} ${cardTop - 4}`} stroke={a.brand} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - out} />
+              {t >= at(0) && t < at(0) + 1 && <circle cx={dotX} cy={dotY} r={11} fill={a.brand} />}
+              <path d={`M${x(i)} ${cardTop + cardH} C${x(i)} ${low}, ${W / 2} ${low}, ${W / 2} ${endTop - 4}`} stroke={color} strokeDasharray={item.fail ? "8 12" : undefined} pathLength={item.fail ? undefined : 1} {...(item.fail ? { opacity: back } : { strokeDasharray: "1 1", strokeDashoffset: 1 - back })} />
+            </g>
+          );
+        })}
+      </svg>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: topH, display: "flex", justifyContent: "center", ...rise(t, 0.3, 32) }}>
+        <div style={{ height: topH, boxSizing: "border-box", display: "flex", alignItems: "center", padding: "0 44px", borderRadius: 28, background: c.ink, color: CODE, ...mono, fontSize: 30, whiteSpace: "nowrap" }}>{visual.from}</div>
+      </div>
+      {visual.items.map((item, i) => {
+        const done = t >= answer(i);
+        const lit = done ? newest(t, (k) => (k === 0 ? answer(i) : answer(i) + 1.2), 0, 2) : 0;
+        const bg = item.fail && done ? interpolateColors(prog(t, answer(i), 0.3), [0, 1], [c.white, a.red]) : interpolateColors(lit, [0, 1], [c.white, a.brand]);
+        const ink = item.fail && done ? c.white : interpolateColors(lit, [0, 1], [c.ink, c.white]);
+        const sub = item.fail && done ? c.white : interpolateColors(lit, [0, 1], [c.body, a.lilac]);
+        return (
+          <div key={i} style={{ position: "absolute", left: x(i) - cardW / 2, top: cardTop, width: cardW, height: cardH, boxSizing: "border-box", padding: "0 16px", borderRadius: 32, background: bg, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, textAlign: "center", ...rise(t, 0.35 + i * 0.07, 32) }}>
+            <div style={{ ...label, fontSize: 30, lineHeight: 1.1, color: ink }}>{item.label}</div>
+            {item.note && !done && <div style={{ ...mono, fontSize: 21, lineHeight: 1.2, color: sub, overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{item.note}</div>}
+            {done && (
+              <div style={{ ...mono, fontSize: 24, lineHeight: 1.2, color: sub, ...rise(t, answer(i), 16) }}>{item.fail ? "failed" : item.count}</div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ position: "absolute", left: 0, right: 0, top: endTop, height: endH, display: "flex", justifyContent: "center", opacity: 0.35 + 0.65 * merged, scale: 1 + 0.05 * Math.sin(Math.PI * merged), ...rise(t, 0.5, 32) }}>
+        <div style={{ height: endH, minWidth: 360, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", padding: "0 44px", borderRadius: 28, background: interpolateColors(merged, [0, 1], [c.white, failed ? a.red : a.brand]), ...label, fontSize: 32, color: interpolateColors(merged, [0, 1], [c.body, c.white]), whiteSpace: "nowrap" }}>
+          {merged > 0 ? visual.result : ""}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Fields on one side turned into fields on the other, as a mapper does. Each reveal draws a link and fills the field it
+// lands on, with the link's `value` or the value of the field it came from. A `wrong` link is red, and the newest
+// link's `note` shows underneath. A field on the right with its own `value` is there from the start.
+const Mapping: React.FC<Of<"mapping">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1300);
+  const { from, to, links, titles } = visual;
+  const rows = Math.max(from.length, to.length);
+  const rowH = Math.min(84, 520 / rows);
+  const head = 56;
+  const colW = W * 0.4;
+  const y = (i: number) => head + i * rowH + rowH / 2;
+  const H = head + rows * rowH;
+  const n = links.length;
+  const current = links.filter((_, k) => t >= at(k)).length - 1;
+  const note = current >= 0 ? links[current].note : undefined;
+  const size = W >= 1000 ? 26 : 22;
+  const row = (name: string, value: string | undefined, bg: string, ink: string, sub: string, style: React.CSSProperties) => (
+    <div style={{ height: rowH - 12, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "0 24px", borderRadius: 20, background: bg, fontFamily: MONO, fontVariantLigatures: "none", fontSize: size, whiteSpace: "nowrap", ...style }}>
+      <span style={{ color: ink }}>{name}</span>
+      {value !== undefined && <span style={{ color: sub, overflow: "hidden", textOverflow: "ellipsis" }}>{value}</span>}
+    </div>
+  );
+  return (
+    <div style={{ width: W, display: "flex", flexDirection: "column", gap: 28 }}>
+      <div style={{ position: "relative", width: W, height: H }}>
+        {titles.map((title, i) => (
+          <div key={i} style={{ position: "absolute", top: 0, width: colW, left: i ? W - colW : 0, ...label, fontSize: 26, color: c.body, ...rise(t, 0.25 + i * 0.1, 24) }}>
+            {title}
+          </div>
+        ))}
+        <svg width={W} height={H} fill="none" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+          {links.map((link, k) => {
+            const grow = Math.min(1, spr(t, at(k), 30));
+            if (grow <= 0) return null;
+            const [x0, x1, y0, y1] = [colW + 6, W - colW - 10, y(link.from), y(link.to)];
+            const mid = (x0 + x1) / 2;
+            const color = link.wrong ? a.red : interpolateColors(newest(t, at, k, n), [0, 1], [a.lilac, a.brand]);
+            return (
+              <g key={k} stroke={color}>
+                <path d={`M${x0} ${y0} C${mid} ${y0}, ${mid} ${y1}, ${x1} ${y1}`} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - grow} />
+                <path d={`M${x1 - 13} ${y1 - 11} L${x1} ${y1} L${x1 - 13} ${y1 + 11}`} opacity={grow > 0.85 ? 1 : 0} />
+              </g>
+            );
+          })}
+        </svg>
+        {from.map((field, i) => {
+          const on = Math.max(0, ...links.map((link, k) => (link.from === i ? newest(t, at, k, n) : 0)));
+          const used = links.some((link, k) => link.from === i && t >= at(k));
+          return (
+            <div key={i} style={{ position: "absolute", left: 0, width: colW, top: head + i * rowH + 6, ...rise(t, 0.3 + i * 0.05, 24) }}>
+              {row(field.name, field.value, interpolateColors(on, [0, 1], [c.white, a.lilac]), used ? a.brand : c.ink, c.body, {})}
+            </div>
+          );
+        })}
+        {to.map((field, i) => {
+          const k = links.findIndex((link) => link.to === i);
+          const link = links[k];
+          const landed = k >= 0 && t >= at(k) + 0.2;
+          const lit = k >= 0 ? newest(t, at, k, n) : 0;
+          const value = link ? (link.value ?? from[link.from].value) : field.value;
+          const wrong = link?.wrong && landed;
+          return (
+            <div key={i} style={{ position: "absolute", left: W - colW, width: colW, top: head + i * rowH + 6, ...shell(t, i, 0.4) }}>
+              {row(field.name, k < 0 || landed ? value : undefined, wrong ? a.red : interpolateColors(lit, [0, 1], [c.white, a.brand]), wrong ? c.white : interpolateColors(lit, [0, 1], [c.ink, c.white]), wrong ? c.white : interpolateColors(lit, [0, 1], [a.brand, a.lilac]), {})}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ height: 44, display: "flex", justifyContent: "center" }}>
+        {note && (
+          <Text key={current} size={30} style={{ color: links[current].wrong ? c.ink : c.body, ...rise(t, at(current) + 0.25, 16) }}>
+            {note}
+          </Text>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Following one piece of data through the code. Each reveal lights the next file down the left, and the dark window on
+// the right shows what the data looks like at that point.
+const Trace: React.FC<Of<"trace">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1372);
+  const n = visual.steps.length;
+  const side = W * 0.44;
+  const gap = 14;
+  const cardH = Math.min(106, (720 - (n - 1) * gap) / n);
+  const current = visual.steps.filter((_, k) => t >= at(k)).length - 1;
+  return (
+    <div style={{ width: W, display: "flex", gap: 40, alignItems: "stretch" }}>
+      <div style={{ flex: "none", width: side, display: "flex", flexDirection: "column", gap }}>
+        {visual.steps.map((step, k) => {
+          const lit = newest(t, at, k, n);
+          const reached = t >= at(k);
+          return (
+            <div key={k} style={{ height: cardH, boxSizing: "border-box", display: "flex", alignItems: "center", gap: 18, padding: "0 22px", borderRadius: 28, background: interpolateColors(lit, [0, 1], [c.white, a.brand]), scale: 1 + 0.04 * Math.sin(Math.PI * lit), ...shell(t, k, at(k), 32) }}>
+              <div style={{ flex: "none", width: 52, height: 52, borderRadius: 26, display: "grid", placeItems: "center", background: interpolateColors(lit, [0, 1], [a.lilac, c.white]), ...label, color: a.brand, fontSize: 24 }}>{k + 1}</div>
+              <div style={{ minWidth: 0, ...(reached ? rise(t, at(k), 16) : { opacity: 0 }) }}>
+                <div style={{ fontFamily: MONO, fontVariantLigatures: "none", fontSize: 23, lineHeight: 1.25, color: interpolateColors(lit, [0, 1], [c.ink, c.white]), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.file}</div>
+                {step.note && <div style={{ ...label, fontSize: 22, lineHeight: 1.25, color: interpolateColors(lit, [0, 1], [c.body, a.lilac]), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.note}</div>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", ...rise(t, 0.4, 40) }}>
+        <div style={{ flex: 1, minWidth: 0, boxSizing: "border-box", padding: "28px 32px", borderRadius: 32, background: c.ink, display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ fontFamily: MONO, fontSize: 20, color: c.body }}>{visual.title ?? "The data here"}</div>
+          {current >= 0 && (
+            <div key={current} style={{ fontFamily: MONO, fontVariantLigatures: "none", fontSize: fitFont(W - side - 40, Math.max(...visual.steps.flatMap((s) => s.data.split("\n").map((l) => l.length)))), lineHeight: 1.55, color: CODE, whiteSpace: "pre", ...rise(t, at(current) + 0.1, 24) }}>
+              {visual.steps[current].data}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 };
