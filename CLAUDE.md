@@ -141,7 +141,7 @@ mechanism the hosts are describing.
 
 | `type` | Looks like | Use it for | Shape |
 |---|---|---|---|
-| `sequence` | actors with lifelines; each message is an arrow drawn as it's spoken, replies dashed, older steps dimmed | protocols and who-talks-to-whom: DNS lookup, TLS, CORS, auth, a hand-off between teams | `actors: [{icon, label}]` (2–4), `steps: [{from, to, label, reply?}]` (≤ 5, actor indexes) |
+| `sequence` | actors with lifelines; each message is an arrow drawn as it's spoken, replies dashed, older steps dimmed | protocols and who-talks-to-whom: DNS lookup, TLS, CORS, auth, a hand-off between teams | `actors: [{icon, label}]` (2–4), `steps: [{from, to, label, reply?}]` (`reply` is the answer's label, drawn dashed back) (≤ 5, actor indexes) |
 | `terminal` | a dark terminal that types the command, prints the output, then lights up the lines being discussed; long lines wrap (text never drops below 22px) | real tool output: `curl -v`, `tsc` errors, `git log`, `docker ps` | `command`, `lines: []` (≤ 12), `highlight: [[line indexes]]`, one group per reveal |
 | `flow` | steps joined by self-drawing arrows: a column of cards beside bullets, a row of tiles alone; the newest one is purple | a process or pipeline: parse → layout → paint, lead → offer → contract | `items: [{icon, label}]`, 2–5, labels ≤ 12 characters |
 | `cycle` | tiles round a circle joined by arcs; when the loop closes, the center pill springs in, a ring spreads and a dot runs round | feedback loops: build → measure → learn, edit → voice → watch | `items: [{icon, label}]`, 3–4, `center?` |
@@ -176,12 +176,15 @@ mechanism the hosts are describing.
 | `fanout` | one dark call at the top sends a request to every card below; each answers in turn (or fails red) and the answers flow into one result bar | a call that goes to several places at once and merges: `Promise.all`, multi-tenant search | `from`, `items: [{label, note?, count?, fail?}]` (2–5), `result`; 3 reveals: send, answer, merge |
 | `mapping` | fields on the left, fields on the right, links drawn one by one that fill the field they land on; a `wrong` link is red; the newest link's note shows underneath | what a mapper or adapter does, renaming and translating fields | `titles: [left, right]`, `from: [{name, value?}]`, `to: [{name, value?}]`, `links: [{from, to, value?, wrong?, note?}]`; one reveal per link |
 | `trace` | files down the left light up one at a time while a dark window on the right shows what the data looks like at that step | following one request through the code | `title?`, `steps: [{file, note?, data}]` (≤ 7, `data` may have several lines); one reveal per step |
+| `sat` | switches over a set of rules; each reveal flips the switches to a new setting, then every rule checks itself, lilac with a check (the literals that make it hold purple) or red with a cross, and a pill counts the rules that hold | satisfiability, constraints, why checking is easy and searching is hard | `vars: []` (≤ 5 names), `clauses: [[1, -2, 3]]` (≤ 4, DIMACS style: k is switch k on, -k is it off), `steps: [{values: [true, false, …]}]`; one reveal per step |
+| `scatter` | dots on a chart card; a fitted line draws itself with an r pill (Pearson's r on the visible dots, computed on screen); steps hide or bring back dots, mark them purple, glide them to new x/y values, or cut along a diagonal | correlations that aren't what they seem: a dropped outlier, the real driver, a filter that creates a pattern | `x`, `y`, `x2?`, `y2?`, `min?: [x, y]` (axis floors, null for automatic), `simulated?`, `points: [{x, y, label?, to?: [x, y]}]` (≤ 60, ≤ 8 labels of ≤ 8 characters), `steps: [{fit?, hide?: [], show?: [], mark?: [], to?, cut?, note?}]` (1–4, no `to` after a `cut`); one reveal per step |
+| `split` | two pooled bars, then a row of bars per group under them where the purple winner swaps sides, then bar thickness and stacked strips by group size | Simpson's paradox: totals that flip once you split by group | `names: [a, b]` (≤ 14 characters), `groups: [{label, counts: [[hits, total], [hits, total]]}]` (2–6, short labels), `unit?`, `by?` (≤ 30 characters), `count?` (noun for the sizes); rates come from the counts; 3 reveals: totals, split, weights |
 
 Beside bullets, code-like visuals (`code`, `terminal`, `browser`, `erase`, `prompt`, `stream`, `chat`) get a wider column and the
 bullets get slightly smaller text.
 
-When an episode's central idea deserves its own animation, add a new type to `src/visuals.tsx` in
-the same look, register it in `check.mjs` and document it here. Prefer data-driven types that other
+When an episode's central idea deserves its own animation, add a new type to `src/visuals.tsx` (or its
+own file next to it, like `src/scatter.tsx`) in the same look, register it in `check.mjs` and document it here. Prefer data-driven types that other
 courses can reuse.
 
 Give most core scenes a visual: it's what the viewer looks at while the hosts talk. Keep the bullets

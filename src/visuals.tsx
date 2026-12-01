@@ -2,6 +2,8 @@ import { icons } from "lucide-react";
 import React from "react";
 import { Easing, Img, interpolate, interpolateColors, random } from "remotion";
 import { a, c, clamp, IconTile, label, MONO, newest, Pill, prog, range, rise, Ripple, shell, spr, turns } from "./brand";
+import { Scatter, type ScatterVisual } from "./scatter";
+import { Split, type SplitVisual } from "./split";
 
 // The illustration on the right of a slide. Piece k (an item, a message or a highlight) appears at
 // `at(k)`, together with bullet k. Times are in seconds from when the slide opened. Whatever the hosts
@@ -44,7 +46,10 @@ export type Visual =
   | { type: "state"; vars: { name: string; value: string }[]; steps: { set: number; to: string; note?: string }[]; screen?: string }
   | { type: "fanout"; from: string; items: { label: string; note?: string; count?: string; fail?: boolean }[]; result: string }
   | { type: "mapping"; titles: [string, string]; from: { name: string; value?: string }[]; to: { name: string; value?: string }[]; links: { from: number; to: number; value?: string; wrong?: boolean; note?: string }[] }
-  | { type: "trace"; title?: string; steps: { file: string; note?: string; data: string }[] };
+  | { type: "trace"; title?: string; steps: { file: string; note?: string; data: string }[] }
+  | ScatterVisual
+  | SplitVisual
+  | { type: "sat"; vars: string[]; clauses: number[][]; steps: { values: boolean[] }[] };
 type Props<V extends Visual = Items> = { visual: V; t: number; at: (k: number) => number; width: number };
 type Of<T extends Visual["type"]> = Props<Extract<Visual, { type: T }>>;
 
@@ -119,6 +124,12 @@ export const VisualView: React.FC<Props<Visual>> = ({ visual, ...rest }) => {
       return <Mapping visual={visual} {...rest} />;
     case "trace":
       return <Trace visual={visual} {...rest} />;
+    case "sat":
+      return <Sat visual={visual} {...rest} />;
+    case "scatter":
+      return <Scatter visual={visual} {...rest} />;
+    case "split":
+      return <Split visual={visual} {...rest} />;
     default:
       throw new Error(`Unknown visual type "${(visual as { type: string }).type}"`);
   }
@@ -425,9 +436,9 @@ const Sequence: React.FC<Of<"sequence">> = ({ visual, t, at, width: full }) => {
           <line key={i} x1={x(i)} x2={x(i)} y1={head} y2={bottom} stroke={c.ghost} strokeWidth={3} strokeDasharray="2 10" strokeLinecap="round" />
         ))}
         {rows.map(({ step, y }, k) => (
-          <g key={k} opacity={k < current ? 0.35 : 1}>
-            <Message x1={x(step.from)} x2={x(step.to)} y={y} t={t} at={at(k)} text={step.label} />
-            {step.reply && <Message x1={x(step.to)} x2={x(step.from)} y={y + ROW} t={t} at={at(k) + 0.6} text={step.reply} dashed />}
+          <g key={k}>
+            <Message x1={x(step.from)} x2={x(step.to)} y={y} t={t} at={at(k)} text={step.label} dim={k < current} />
+            {step.reply && <Message x1={x(step.to)} x2={x(step.from)} y={y + ROW} t={t} at={at(k) + 0.6} text={step.reply} dim={k < current} dashed />}
           </g>
         ))}
       </svg>
@@ -435,19 +446,23 @@ const Sequence: React.FC<Of<"sequence">> = ({ visual, t, at, width: full }) => {
   );
 };
 
-const Message: React.FC<{ x1: number; x2: number; y: number; t: number; at: number; text: string; dashed?: boolean }> = ({ x1, x2, y, t, at, text, dashed }) => {
+const Message: React.FC<{ x1: number; x2: number; y: number; t: number; at: number; text: string; dashed?: boolean; dim?: boolean }> = ({ x1, x2, y, t, at, text, dashed, dim }) => {
   const p = prog(t, at, 0.45);
   if (p === 0) return null;
   const dir = Math.sign(x2 - x1);
   const tip = x1 + (x2 - x1) * p;
+  const w = text.length * 22 * 0.55 + 28; // a little wider than the label, so it hides the lifelines it crosses
   return (
     <g>
-      <line x1={x1} y1={y} x2={tip - dir * 10} y2={y} stroke={a.brand} strokeWidth={4} strokeLinecap="round" strokeDasharray={dashed ? "8 10" : undefined} />
-      <polygon points={`${tip},${y} ${tip - dir * 18},${y - 10} ${tip - dir * 18},${y + 10}`} fill={a.brand} stroke={a.brand} strokeWidth={3} strokeLinejoin="round" />
-      {/* A thick outline in the panel colour hides the dashed lines behind the label. */}
-      <text x={(x1 + x2) / 2} y={y - 16} textAnchor="middle" style={{ ...label, fontSize: 22 }} fill={c.ink} stroke={c.muted} strokeWidth={12} paintOrder="stroke" opacity={p}>
-        {text}
-      </text>
+      {/* A panel-coloured backing stays solid when an older step dims, so lifelines never run through the label. */}
+      <rect x={(x1 + x2) / 2 - w / 2} y={y - 40} width={w} height={29} rx={12} fill={c.muted} opacity={p} />
+      <g opacity={dim ? 0.35 : 1}>
+        <line x1={x1} y1={y} x2={tip - dir * 10} y2={y} stroke={a.brand} strokeWidth={4} strokeLinecap="round" strokeDasharray={dashed ? "8 10" : undefined} />
+        <polygon points={`${tip},${y} ${tip - dir * 18},${y - 10} ${tip - dir * 18},${y + 10}`} fill={a.brand} stroke={a.brand} strokeWidth={3} strokeLinejoin="round" />
+        <text x={(x1 + x2) / 2} y={y - 16} textAnchor="middle" style={{ ...label, fontSize: 22 }} fill={c.ink} opacity={p}>
+          {text}
+        </text>
+      </g>
     </g>
   );
 };
@@ -910,7 +925,7 @@ const Layers: React.FC<Of<"layers">> = ({ visual, t, at, width }) => {
 };
 
 // Rounds a chart's top up to 1, 2, 2.5 or 5 times a power of ten, so the gridlines land on round numbers.
-const niceMax = (value: number) => {
+export const niceMax = (value: number) => {
   const mag = 10 ** Math.floor(Math.log10(value || 1));
   return ([1, 2, 2.5, 5, 10].find((f) => f * mag >= value) ?? 10) * mag;
 };
@@ -933,7 +948,34 @@ const Chart: React.FC<Of<"chart">> = ({ visual, t, at, width }) => {
   const draw = prog(t, at(0) + 0.2, 1.6);
   const lit = mark === undefined ? 0 : Math.min(1, spr(t, at(1), 30));
   const fmt = (v: number) => `${Number(v.toFixed(2)).toLocaleString("en-US")}${visual.unit ?? ""}`;
-  const tip = mark === undefined ? undefined : { x: Math.min(Math.max(x(mark), 170), W - 170), y: y(points[mark].value) };
+  const tip = mark === undefined ? undefined : { x: x(mark), y: y(points[mark].value) };
+  // The note goes above the mark, else beside it, else at the top of the card, else below: the first spot inside
+  // the card that covers no bar, no stretch of the line and no axis label.
+  const note = tip && visual.note ? (() => {
+    const w = visual.note.length * 28 * 0.55 + 42; // Pill at 28px: about 0.55em a character plus padding
+    const h = 56;
+    const half = bars ? step * 0.32 : 16;
+    const hits = (l: number, top: number) => {
+      const r = { l: l - 8, r: l + w + 8, t: top - 8, b: top + h + 8 };
+      if (bars) return points.some((p, i) => x(i) + step * 0.32 > r.l && x(i) - step * 0.32 < r.r && y(0) > r.t && y(p.value) < r.b);
+      return points.slice(1).some((p, i) =>
+        range(21).some((s) => {
+          const px = x(i) + ((x(i + 1) - x(i)) * s) / 20;
+          const py = y(points[i].value) + ((y(p.value) - y(points[i].value)) * s) / 20;
+          return px > r.l && px < r.r && py > r.t && py < r.b;
+        }),
+      );
+    };
+    const spots = [
+      [tip.x - w / 2, tip.y - 96],
+      [tip.x + half + 16, tip.y - h / 2],
+      [tip.x - half - 16 - w, tip.y - h / 2],
+      [tip.x - w / 2, 12],
+      [tip.x - w / 2, tip.y + 36],
+    ].map(([l, top]) => [Math.min(Math.max(l, pad.l - 8), W - 16 - w), Math.min(Math.max(top, 12), H - pad.b + 14 - h)]);
+    const [l, top] = spots.find(([l, top]) => !hits(l, top)) ?? spots[0];
+    return { x: l + w / 2, y: top };
+  })() : undefined;
   return (
     <div style={{ position: "relative", width: W, height: H, borderRadius: 36, background: c.white, ...rise(t, at(0), 64) }}>
       <svg width={W} height={H} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
@@ -968,8 +1010,8 @@ const Chart: React.FC<Of<"chart">> = ({ visual, t, at, width }) => {
         )}
       </svg>
       {tip && <Ripple t={t} at={at(1)} x={x(mark!)} y={tip.y} r={70} />}
-      {tip && visual.note && (
-        <div style={{ position: "absolute", left: tip.x, top: tip.y > 170 ? tip.y - 96 : tip.y + 36, translate: "-50% 0", scale: spr(t, at(1) + 0.15) }}>
+      {note && (
+        <div style={{ position: "absolute", left: note.x, top: note.y, translate: "-50% 0", scale: spr(t, at(1) + 0.15) }}>
           <Pill bg={a.brand} size={28} style={{ color: c.white }}>
             {visual.note}
           </Pill>
@@ -1261,7 +1303,8 @@ const Breakdown: React.FC<Of<"breakdown">> = ({ visual, t, at, width }) => {
   const W = Math.min(width, 1240);
   const fmt = (v: number) => v.toLocaleString("en-US");
   const sum = (parts: Part[]) => parts.reduce((s, p) => s + p.value, 0);
-  const zoom = visual.split ? Math.min(1, spr(t, at(2), 30)) : 0;
+  // With a split the focused part turns purple as it opens below; without one, it turns purple a moment after the parts grow in.
+  const zoom = visual.split ? Math.min(1, spr(t, at(2), 30)) : visual.focus !== undefined ? Math.min(1, spr(t, at(1) + 0.6, 30)) : 0;
   const focus = visual.focus ?? 0;
   const offset = (parts: Part[], j: number) => (sum(parts.slice(0, j)) / sum(parts)) * W;
   const bar = (parts: Part[], start: number, lit: (j: number) => number) => (
@@ -1270,6 +1313,11 @@ const Breakdown: React.FC<Of<"breakdown">> = ({ visual, t, at, width }) => {
         const w = (p.value / sum(parts)) * W;
         const grow = Math.min(1, spr(t, start + j * 0.12, 26));
         const hot = lit(j);
+        // A narrow part still shows its value, and its label too if a smaller one fits.
+        const narrow = w <= 150;
+        const room = w - 6 - (narrow ? 20 : 40);
+        const valueSize = narrow ? Math.max(16, Math.min(32, Math.floor(room / (fmt(p.value).length * 0.6)))) : 32;
+        const labelSize = narrow ? Math.min(24, Math.floor(room / (p.label.length * 0.55))) : 24;
         return (
           <div
             key={j}
@@ -1279,25 +1327,21 @@ const Breakdown: React.FC<Of<"breakdown">> = ({ visual, t, at, width }) => {
               width: Math.max(0, w - 6),
               height: "100%",
               boxSizing: "border-box",
-              padding: "14px 20px",
+              padding: narrow ? "14px 10px" : "14px 20px",
               borderRadius: 24,
               background: interpolateColors(hot, [0, 1], [turns[j % 3], a.brand]),
               clipPath: `inset(0 ${(1 - grow) * 100}% 0 0 round 24px)`,
               display: "flex",
               flexDirection: "column",
-              justifyContent: "space-between",
+              justifyContent: labelSize < 16 ? "center" : "space-between",
               overflow: "hidden",
               ...label,
               color: interpolateColors(hot, [0, 1], [c.ink, c.white]),
               whiteSpace: "nowrap",
             }}
           >
-            {w > 150 && (
-              <>
-                <span style={{ fontSize: 24 }}>{p.label}</span>
-                <span style={{ fontSize: 32 }}>{fmt(p.value)}</span>
-              </>
-            )}
+            {labelSize >= 16 && <span style={{ fontSize: labelSize }}>{p.label}</span>}
+            <span style={{ fontSize: valueSize }}>{fmt(p.value)}</span>
           </div>
         );
       })}
@@ -1830,24 +1874,49 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
   const { items, gates, end } = visual;
   const G = gates.length;
   const n = items.length;
-  const side = Math.min(290, W * 0.25);
-  const area = W - side;
+  const size = width >= 1000 ? 24 : 20;
+  // Gate and end labels take two lines at most: the label column widens (up to 40% of the width) for long words
+  // and the text shrinks to fit, never below 20px. Zalando averages about 0.55em a character.
+  // The characters on the longer line when `text` breaks onto two lines at its best space.
+  const words = (text: string) => Math.min(text.length, ...[...text.matchAll(/ /g)].map((m) => Math.max(m.index, text.length - m.index - 1)));
+  const need = Math.max(...[...gates, end].map((g) => words(g.label))) * 0.55;
+  const base = Math.min(290, W * 0.25);
+  let side = Math.min(Math.max(base, need * (size + 2) + 106), W * 0.4);
   const gapX = 16;
-  const chipW = (area - (n - 1) * gapX) / n;
   const chipH = 64;
   const rowH = 128;
   const H = (G + 1) * rowH + 10;
-  const size = width >= 1000 ? 24 : 20;
-  // Labels shrink to stay on one line, but never below 20px. Past that they wrap onto two lines instead.
-  const oneLine = Math.min(size, Math.floor((chipW - 70) / (Math.max(...items.map((item) => item.label.length)) * 0.58)));
-  const fit = Math.max(20, oneLine);
+  // Chips share the row equally while every label fits on one line at 20px or more. Past that each chip takes its
+  // own width at 20px and the widest ones wrap onto two lines until the row fits. If it still doesn't, the label
+  // column gives back what it took, then the chip text shrinks. Space left over is shared out.
+  const longest = Math.max(...items.map((item) => item.label.length));
+  const oneLine = Math.min(size, Math.floor(((W - side - (n - 1) * gapX) / n - 70) / (longest * 0.58)));
+  const wrapped = oneLine < 20;
+  const lines = items.map(() => 1);
+  const textW = () => items.map((item, i) => (lines[i] === 1 ? item.label.length : words(item.label)) * 0.58 * 20);
+  const total = () => textW().reduce((s, w) => s + w, 0) + n * 70 + (n - 1) * gapX;
+  if (wrapped) {
+    while (total() > W - side) {
+      const ws = textW().map((w, i) => (lines[i] === 1 ? w : -1));
+      if (Math.max(...ws) < 0) break;
+      lines[ws.indexOf(Math.max(...ws))] = 2;
+    }
+    side = Math.max(base, Math.min(side, W - total()));
+  }
+  const headSize = Math.max(20, Math.min(size + 2, Math.floor((side - 106) / need)));
+  const area = W - side;
+  const shrink = Math.min(1, (area - n * 70 - (n - 1) * gapX) / textW().reduce((s, w) => s + w, 0));
+  const spare = Math.max(0, area - total()) / n;
+  const chipW = textW().map((w) => (wrapped ? w * shrink + 70 + spare : (area - (n - 1) * gapX) / n));
+  const chipX = items.map((_, i) => side + chipW.slice(0, i).reduce((s, w) => s + w + gapX, 0));
+  const fit = wrapped ? 20 * shrink : oneLine;
   // A gate's tile is there from the start like any empty slot, and its name rises in at its reveal.
   const head = (k: number, icon: string, text: string, top: number, on: number) => (
     <div style={{ position: "absolute", left: 0, width: side - 28, top, height: chipH, display: "flex", alignItems: "center", gap: 18 }}>
       <div style={shell(t, k, at(k), 24)}>
         <Tile icon={icon} size={60} bg={a.lilac} lit={on} />
       </div>
-      <div style={{ ...label, fontSize: size + 2, lineHeight: 1.15, color: interpolateColors(on, [0, 1], [c.ink, a.brand]), ...rise(t, at(k), 16) }}>{text}</div>
+      <div style={{ ...label, fontSize: headSize, lineHeight: 1.15, textWrap: "balance", color: interpolateColors(on, [0, 1], [c.ink, a.brand]), ...rise(t, at(k), 16) }}>{text}</div>
     </div>
   );
   const done = Math.min(1, spr(t, at(G), 30));
@@ -1877,9 +1946,9 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
             key={i}
             style={{
               position: "absolute",
-              left: side + i * (chipW + gapX),
+              left: chipX[i],
               top: rowH - 16 - chipH - 12 + rows * rowH,
-              width: chipW,
+              width: chipW[i],
               height: chipH,
               boxSizing: "border-box",
               display: "flex",
@@ -1893,7 +1962,7 @@ const Sieve: React.FC<Of<"sieve">> = ({ visual, t, at, width }) => {
               ...rise(t, 0.3 + i * 0.06, 32),
             }}
           >
-            <span style={{ ...label, fontSize: fit, lineHeight: 1.1, textAlign: "center", whiteSpace: oneLine < 20 ? "normal" : "nowrap", color: interpolateColors(red, [0, 1], [interpolateColors(made, [0, 1], [c.ink, a.brand]), a.red]), textDecoration: red > 0.5 ? "line-through" : "none", textDecorationThickness: "0.1em" }}>
+            <span style={{ ...label, fontSize: fit, lineHeight: 1.1, textAlign: "center", whiteSpace: lines[i] === 2 ? "normal" : "nowrap", textWrap: "balance", color: interpolateColors(red, [0, 1], [interpolateColors(made, [0, 1], [c.ink, a.brand]), a.red]), textDecoration: red > 0.5 ? "line-through" : "none", textDecorationThickness: "0.1em" }}>
               {item.label}
             </span>
             {red > 0 && <span style={{ display: "grid", scale: red }}><Glyph name="x" size={28} color={a.red} /></span>}
@@ -2281,3 +2350,85 @@ const Trace: React.FC<Of<"trace">> = ({ visual, t, at, width }) => {
     </div>
   );
 };
+
+// A satisfiability puzzle: switches on top, rules under them. Each rule is a clause in DIMACS style, `[1, -2, 3]`
+// meaning "the first is on, or the second is off, or the third is on". Each reveal sets every switch to that step's
+// `values`; the knobs slide over, then each rule checks itself: lilac with a check if it holds (the literals that
+// make it hold turn purple), red with a cross if not. The pill under them counts the rules that hold.
+const Sat: React.FC<Of<"sat">> = ({ visual, t, at, width }) => {
+  const W = Math.min(width, 1100);
+  const { vars, clauses, steps } = visual;
+  const cur = steps.filter((_, k) => t >= at(k)).length - 1;
+  const value = (k: number, i: number) => (k < 0 ? undefined : steps[k].values[i]);
+  const holds = (k: number, clause: number[]) => clause.filter((l) => value(k, Math.abs(l) - 1) === l > 0);
+  const evalAt = (j: number) => at(cur) + 0.6 + j * 0.15;
+  const cols = clauses.length > 2 && W >= 640 ? 2 : 1;
+  const gap = 24;
+  const cardW = (W - (cols - 1) * gap) / cols;
+  const sw = Math.min(150, (W - (vars.length - 1) * 28) / vars.length);
+  const mono: React.CSSProperties = { fontFamily: MONO, fontVariantLigatures: "none" };
+  const pass = cur < 0 ? 0 : clauses.filter((cl, j) => t >= evalAt(j) && holds(cur, cl).length).length;
+  const all = cur >= 0 && pass === clauses.length;
+  const lastEval = evalAt(clauses.length - 1) + 0.2;
+  return (
+    <div style={{ position: "relative", width: W, display: "flex", flexDirection: "column", alignItems: "center", gap: 44 }}>
+      <div style={{ display: "flex", gap: 28 }}>
+        {vars.map((name, i) => {
+          const from = cur < 1 ? 0.5 : Number(value(cur - 1, i));
+          const to = cur < 0 ? 0.5 : Number(value(cur, i));
+          const s = cur < 0 ? 0 : Math.min(1, spr(t, at(cur) + i * 0.08, 24));
+          const pos = from + (to - from) * s;
+          const on = cur >= 0 && value(cur, i) ? s : cur >= 1 && value(cur - 1, i) ? 1 - s : 0;
+          return (
+            <div key={i} style={{ width: sw, display: "flex", flexDirection: "column", alignItems: "center", gap: 14, ...rise(t, 0.3 + i * 0.06, 32) }}>
+              <div style={{ ...mono, fontSize: 36, color: c.ink }}>{name}</div>
+              <div style={{ position: "relative", width: 104, height: 56, borderRadius: 28, background: interpolateColors(on, [0, 1], [c.white, a.brand]) }}>
+                <div style={{ position: "absolute", top: 8, left: 8 + pos * 48, width: 40, height: 40, borderRadius: 20, background: interpolateColors(on, [0, 1], [cur < 0 ? c.ghost : c.body, c.white]) }} />
+              </div>
+              <div style={{ ...label, fontSize: 22, color: c.body, opacity: cur < 0 ? 0 : 1 }}>{cur < 0 ? "–" : value(cur, i) ? "true" : "false"}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, ${cardW}px)`, gap }}>
+        {clauses.map((clause, j) => {
+          const shown = cur >= 0 && t >= evalAt(j) ? cur : cur - 1;
+          const f = cur >= 0 ? prog(t, evalAt(j), 0.35) : 1;
+          const state = (k: number) => (k < 0 ? 0 : holds(k, clause).length ? 1 : -1);
+          const [was, now] = [state(cur - 1), state(cur)];
+          const ok = shown >= 0 && holds(shown, clause).length > 0;
+          const bad = shown >= 0 && !ok;
+          const changed = cur >= 0 && was !== now;
+          const bg = interpolateColors(changed ? f : 1, [0, 1], [was === 1 ? a.lilac : c.white, now === 1 ? a.lilac : c.white]);
+          const good = shown >= 0 ? holds(shown, clause) : [];
+          return (
+            <div key={j} style={{ height: 96, boxSizing: "border-box", padding: "0 28px", borderRadius: 28, background: cur < 0 ? c.white : bg, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, scale: changed ? 1 + 0.06 * Math.sin(Math.PI * f) : 1, ...shell(t, j, 0.4, 32) }}>
+              <div style={{ ...mono, fontSize: 32, whiteSpace: "nowrap" }}>
+                {clause.map((l, m) => (
+                  <span key={m}>
+                    {m > 0 && <span style={{ color: c.body }}> ∨ </span>}
+                    <span style={{ color: bad ? a.red : good.includes(l) ? a.brand : ok ? c.body : c.ink }}>
+                      {l < 0 ? "¬" : ""}
+                      {vars[Math.abs(l) - 1]}
+                    </span>
+                  </span>
+                ))}
+              </div>
+              {shown >= 0 && (
+                <div key={shown} style={{ display: "flex", scale: shown === cur ? spr(t, evalAt(j), 18) : 1 }}>
+                  <Glyph name={ok ? "check" : "x"} size={40} color={ok ? a.brand : a.red} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ height: 76, opacity: cur < 0 ? 0 : 1, scale: all ? 1 + 0.08 * Math.sin(Math.PI * prog(t, lastEval, 0.5)) : 1 }}>
+        <Pill bg={all ? a.brand : c.white} size={28} style={{ color: all ? c.white : c.body }}>
+          {all ? "Every rule holds" : `${pass} of ${clauses.length} rules hold`}
+        </Pill>
+      </div>
+    </div>
+  );
+};
+
