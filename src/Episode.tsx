@@ -1,4 +1,5 @@
 import type React from "react";
+import { createContext, useContext, useMemo } from "react";
 import {
   AbsoluteFill,
   type CalculateMetadataFunction,
@@ -13,16 +14,17 @@ import {
   useVideoConfig,
 } from "remotion";
 import { a, c, clamp, font, label, Logo, newest, prog, range, rise, Shape, type ShapeName, shell, spr, Title } from "./brand";
+import { Explorer, treeStops } from "./explorer";
 import { Sound } from "./sound";
 import { CodeBlock, type Visual, VisualView } from "./visuals";
 
 // The shape of props.json. tts.py writes it from course.json and the episode script, and adds the timings in seconds.
 // `words` is when each word of `text` starts, in seconds from the start of the line, from Kokoro.
-export type Line = { host: string; text: string; reveal?: boolean; drop?: boolean; file: string; start: number; seconds: number; words?: number[] };
+export type Line = { host: string; text: string; reveal?: boolean; drop?: boolean; open?: string | string[]; file: string; start: number; seconds: number; words?: number[] };
 type Slide = { title: string; kinetic?: boolean; purple?: boolean; bullets?: string[]; code?: string; file?: string; line?: number; highlight?: number[][]; visual?: Visual };
 export type Scene = { slide: Slide; start: number; end: number; lines: Line[] };
 type Hosts = Record<string, { name: string }>;
-type Data = { course: { title: string; hosts: Hosts; sound?: boolean }; title: string; duration: number; scenes: Scene[] };
+type Data = { course: { title: string; hosts: Hosts; sound?: boolean; repo?: string; tree?: string[] }; title: string; duration: number; scenes: Scene[] };
 // `src` is where props.json lives in the public folder. calculateMetadata reads it and passes it on as `data`.
 // `sound: false` leaves out the music and effects, whatever course.json says (build.sh uses it for the .mp3).
 // `vertical: true` makes the video 1080 by 1920, for phones.
@@ -33,15 +35,19 @@ const OUTRO = 4; // how long the end card stays after the last line, in seconds
 const RADIUS = 48;
 const HOST_SHAPES: ShapeName[] = ["arch", "petal", "pill", "spark"];
 
+// Whether the course has a file tree, which takes a column to the left of the slide in a wide video.
+const HasTree = createContext(false);
+
 // Where the panels go. A wide video (1920 by 1080) has the slide on a big grey panel and the hosts on a
 // narrow purple card to the right. A tall one (1080 by 1920) puts the hosts on a strip under the slide.
-const useLayout = () => {
+const useLayout = (hasTree = useContext(HasTree)) => {
   const { width, height } = useVideoConfig();
   const tall = height > width;
-  const panel = tall ? { left: 32, top: 32, width: 1016, height: 1420 } : { left: 40, top: 40, width: 1516, height: 1000 };
+  const tree = hasTree && !tall ? { left: 40, top: 40, width: 460, height: 1000 } : undefined;
+  const panel = tall ? { left: 32, top: 32, width: 1016, height: 1420 } : tree ? { left: 524, top: 40, width: 1032, height: 1000 } : { left: 40, top: 40, width: 1516, height: 1000 };
   const card = tall ? { left: 32, top: 1476, width: 1016, height: 412 } : { left: 1580, top: 40, width: 300, height: 1000 };
-  const pad = tall ? 56 : 72;
-  return { tall, panel, card, pad, inner: panel.width - 2 * pad };
+  const pad = tall ? 56 : tree ? 48 : 72;
+  return { tall, tree, panel, card, pad, inner: panel.width - 2 * pad };
 };
 
 export const calculateMetadata: CalculateMetadataFunction<EpisodeProps> = async ({ props }) => {
@@ -51,9 +57,10 @@ export const calculateMetadata: CalculateMetadataFunction<EpisodeProps> = async 
 
 export const Episode: React.FC<EpisodeProps> = ({ src, sound, data }) => {
   const { fps } = useVideoConfig();
-  const { tall, panel, card } = useLayout();
-  const t = useCurrentFrame() / fps;
   const { course, title, scenes, duration } = data!;
+  const { tall, tree, panel, card } = useLayout(!!course.tree);
+  const t = useCurrentFrame() / fps;
+  const stops = useMemo(() => treeStops(scenes), [scenes]);
   const f = (seconds: number) => Math.round(seconds * fps);
   const dir = src.slice(0, src.lastIndexOf("/") + 1);
   const lines = scenes.flatMap((scene) => scene.lines);
@@ -61,11 +68,17 @@ export const Episode: React.FC<EpisodeProps> = ({ src, sound, data }) => {
   // The panels slide up into place while the intro fades out.
   const arrive = (delay: number): React.CSSProperties => rise(t, intro - 0.45 + delay, 140, 26);
   return (
+    <HasTree value={!!course.tree}>
     <AbsoluteFill style={{ background: c.white, fontFamily: font, color: c.ink }}>
       <Sequence name="Intro" durationInFrames={f(intro)}>
         <Intro course={course.title} episode={title} seconds={intro} />
       </Sequence>
-      <div style={{ position: "absolute", ...panel, borderRadius: RADIUS, background: c.muted, ...arrive(0) }} />
+      <div style={{ position: "absolute", ...panel, borderRadius: RADIUS, background: c.muted, ...arrive(tree ? 0.04 : 0) }} />
+      {tree && (
+        <div style={{ position: "absolute", ...tree, ...arrive(0) }}>
+          <Explorer t={t} title={course.repo ?? course.title} files={course.tree!} stops={stops} height={tree.height} />
+        </div>
+      )}
       {scenes.map((scene, i) => (
         <Sequence key={i} name={scene.slide.title} from={f(scene.start)} durationInFrames={f(scene.end) - f(scene.start)} premountFor={fps}>
           <SlideView slide={withMedia(scene.slide, dir)} seconds={scene.end - scene.start} lines={scene.lines.map((l) => ({ ...l, start: l.start - scene.start }))} />
@@ -89,6 +102,7 @@ export const Episode: React.FC<EpisodeProps> = ({ src, sound, data }) => {
       </Sequence>
       {(sound ?? course.sound ?? true) && <Sound dir={dir} scenes={scenes} duration={duration} total={duration + OUTRO} />}
     </AbsoluteFill>
+    </HasTree>
   );
 };
 
@@ -229,7 +243,7 @@ const Scatter: React.FC<{ t: number; seed: string; width: number; height: number
 // one arrives. Line times here count from the start of the slide.
 const SlideView: React.FC<{ slide: Slide; seconds: number; lines: Line[] }> = ({ slide, seconds, lines }) => {
   const { fps } = useVideoConfig();
-  const { tall, panel, pad, inner } = useLayout();
+  const { tall, tree, panel, pad, inner } = useLayout();
   const t = useCurrentFrame() / fps;
   const reveals = lines.filter((l) => l.reveal).map((l) => l.start);
   const at = (k: number) => reveals[k] ?? 0.4 + k * 0.15;
@@ -237,9 +251,9 @@ const SlideView: React.FC<{ slide: Slide; seconds: number; lines: Line[] }> = ({
   const box: React.CSSProperties = {
     position: "absolute",
     left: panel.left + pad,
-    top: panel.top + 64,
+    top: panel.top + (tree ? 48 : 64),
     width: inner,
-    height: panel.height - 128,
+    height: panel.height - (tree ? 96 : 128),
     opacity: 1 - out,
     translate: `0 ${-36 * out}px`,
     filter: out > 0 ? `blur(${out * 14}px)` : undefined,
@@ -278,9 +292,9 @@ const SlideView: React.FC<{ slide: Slide; seconds: number; lines: Line[] }> = ({
   return (
     <>
       {back}
-      <div style={{ ...box, display: "flex", flexDirection: "column", gap: 48 }}>
-        <RevealTitle t={t} text={slide.title} size={tall ? 72 : 76} light={light} />
-        <div style={{ flex: 1, display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 40 : 56, alignItems: tall ? "stretch" : "center", justifyContent: "center" }}>
+      <div style={{ ...box, display: "flex", flexDirection: "column", gap: tree ? 28 : 48 }}>
+        <RevealTitle t={t} text={slide.title} size={tall ? 72 : tree ? 58 : 76} light={light} />
+        <div style={{ flex: 1, display: "flex", flexDirection: tall ? "column" : "row", gap: tall ? 40 : 56, minHeight: 0, alignItems: tall || slide.visual?.type === "module" ? "stretch" : "center", justifyContent: "center" }}>
           {slide.bullets && (
             <div style={{ flex: tall ? "none" : 1, display: "flex", flexDirection: "column", gap: 20 }}>
               {slide.bullets.map((text, k) => (

@@ -2,6 +2,7 @@ import { icons } from "lucide-react";
 import React from "react";
 import { Easing, Img, interpolate, interpolateColors, random } from "remotion";
 import { a, c, clamp, IconTile, label, MONO, newest, Pill, prog, range, rise, Ripple, shell, spr, turns } from "./brand";
+import { Module, type ModuleVisual, Shelf, type ShelfVisual } from "./explorer";
 import { Scatter, type ScatterVisual } from "./scatter";
 import { Split, type SplitVisual } from "./split";
 
@@ -29,7 +30,7 @@ export type Visual =
   | { type: "drag"; stops: { x: number; y: number; label?: string }[] }
   | { type: "layers"; items: { label: string; note?: string }[] }
   | { type: "chart"; kind?: "line" | "bars"; points: Part[]; compare?: number[]; unit?: string; mark?: number; note?: string }
-  | { type: "chat"; items: ChatItem[] }
+  | { type: "chat"; items: ChatItem[]; name?: string }
   | { type: "stream"; title?: string; text: string; match: string; chips?: string[] }
   | { type: "diff"; titles?: [string, string]; items: { label: string; change?: "edited" | "added" | "removed"; note?: string }[] }
   | { type: "breakdown"; total: Part; parts: Part[]; by?: string; focus?: number; split?: Part[]; splitBy?: string }
@@ -49,6 +50,8 @@ export type Visual =
   | { type: "trace"; title?: string; steps: { file: string; note?: string; data: string }[] }
   | ScatterVisual
   | SplitVisual
+  | ModuleVisual
+  | ShelfVisual
   | { type: "sat"; vars: string[]; clauses: number[][]; steps: { values: boolean[] }[] };
 type Props<V extends Visual = Items> = { visual: V; t: number; at: (k: number) => number; width: number };
 type Of<T extends Visual["type"]> = Props<Extract<Visual, { type: T }>>;
@@ -130,6 +133,10 @@ export const VisualView: React.FC<Props<Visual>> = ({ visual, ...rest }) => {
       return <Scatter visual={visual} {...rest} />;
     case "split":
       return <Split visual={visual} {...rest} />;
+    case "module":
+      return <Module visual={visual} {...rest} />;
+    case "shelf":
+      return <Shelf visual={visual} {...rest} />;
     default:
       throw new Error(`Unknown visual type "${(visual as { type: string }).type}"`);
   }
@@ -137,7 +144,7 @@ export const VisualView: React.FC<Props<Visual>> = ({ visual, ...rest }) => {
 
 // Turns "chef-hat" into Lucide's ChefHat icon, drawn with thin lines like on the site. A wrong name
 // throws, so a typo shows up as an error in the Studio and not as an empty tile.
-const Glyph: React.FC<{ name: string; size: number; color: string }> = ({ name, size, color }) => {
+export const Glyph: React.FC<{ name: string; size: number; color: string }> = ({ name, size, color }) => {
   const G = icons[name.replace(/(^|-)(\w)/g, (_, __, ch: string) => ch.toUpperCase()) as keyof typeof icons];
   if (!G) throw new Error(`Unknown Lucide icon "${name}", see lucide.dev/icons`);
   return <G size={size} color={color} strokeWidth={1.25} />;
@@ -177,9 +184,10 @@ const Arrow: React.FC<{ t: number; at: number; len: number; across: boolean; sty
 // bullets a column of cards. The newest step is purple.
 const Flow: React.FC<Props> = ({ visual, t, at, width }) => {
   const n = visual.items.length;
-  const across = width >= 1000;
+  const across = width >= 900;
+  const slot = Math.min(220, (width - (n - 1) * 50) / n);
   const tile = across ? 150 : n > 4 ? 64 : 80;
-  const link = across ? Math.max(50, Math.min(140, (width - n * 220) / (n - 1))) : n > 4 ? 28 : 40;
+  const link = across ? Math.max(50, Math.min(140, (width - n * slot) / (n - 1))) : n > 4 ? 28 : 40;
   return (
     <div style={{ display: "flex", flexDirection: across ? "row" : "column", alignItems: "flex-start", width: across ? undefined : width }}>
       {visual.items.map((item, k) => {
@@ -189,7 +197,7 @@ const Flow: React.FC<Props> = ({ visual, t, at, width }) => {
             {k > 0 && <Arrow t={t} at={at(k) - 0.25} len={link} across={across} style={across ? { marginTop: tile / 2 - 20 } : { marginLeft: 12 + tile / 2 - 20 }} />}
             <div style={shell(t, k, at(k))}>
               {across ? (
-                <div style={{ width: 220, display: "flex", flexDirection: "column", alignItems: "center", gap: 24 }}>
+                <div style={{ width: slot, display: "flex", flexDirection: "column", alignItems: "center", gap: 24 }}>
                   <Tile icon={item.icon} size={tile} bg={c.white} lit={lit} on={rise(t, at(k), 16)} />
                   <Text size={30} style={rise(t, at(k), 16)}>
                     {item.label}
@@ -501,13 +509,13 @@ const Window: React.FC<{ width: number; font: number; title?: React.ReactNode; w
 );
 
 // The `code` on a slide. Highlight groups light up as the hosts walk through it. `file` names the real file in the
-// window's title bar, and `line` numbers the lines from there.
-export const CodeBlock: React.FC<{ code: string; highlight?: number[][]; file?: string; line?: number; t: number; at: (k: number) => number; width: number }> = ({ code, highlight, file, line, t, at, width }) => {
+// window's title bar, and `line` numbers the lines from there. Less `room` makes a shorter window.
+export const CodeBlock: React.FC<{ code: string; highlight?: number[][]; file?: string; line?: number; t: number; at: (k: number) => number; width: number; room?: number }> = ({ code, highlight, file, line, t, at, width, room = 410 }) => {
   const lines = code.split("\n");
   const style = litLines(highlight, t, at);
   const gutter = line === undefined ? 0 : String(line + lines.length - 1).length + 2;
   return (
-    <Window width={width} font={Math.min(fitFont(width, gutter + Math.max(...lines.map((l) => l.length))), Math.floor(410 / lines.length))} title={file}>
+    <Window width={width} font={Math.min(fitFont(width, gutter + Math.max(...lines.map((l) => l.length))), Math.floor(room / lines.length))} title={file}>
       {lines.map((text, i) => (
         <div key={i} style={style(i)}>
           {line !== undefined && <span style={{ color: c.body }}>{String(line + i).padStart(gutter - 2)}{"  "}</span>}
@@ -1107,7 +1115,7 @@ const ToolCard: React.FC<{ tool: Tool; t: number; size: number }> = ({ tool, t, 
   );
 };
 
-// Dash's chat window. Item k comes in at its reveal at the bottom and pushes older ones up and out under a fade:
+// An assistant's chat window, Dash's unless `name` says otherwise. Item k comes in at its reveal at the bottom and pushes older ones up and out under a fade:
 // the user's messages in lilac bubbles on the right, replies that type themselves in word by word, a status
 // line with a wave running through it until the next item arrives, and tool cards that tick through their steps.
 const Chat: React.FC<Of<"chat">> = ({ visual, t, at, width }) => {
@@ -1117,7 +1125,7 @@ const Chat: React.FC<Of<"chat">> = ({ visual, t, at, width }) => {
     <div style={{ position: "relative", width: Math.min(width, 980), height: 720, borderRadius: 36, background: c.white, display: "flex", flexDirection: "column", overflow: "hidden", ...rise(t, 0.3, 64) }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "26px 36px 18px", ...label, fontSize: 28 }}>
         <Glyph name="sparkles" size={28} color={a.brand} />
-        Dash
+        {visual.name ?? "Dash"}
         <span style={{ marginLeft: "auto", fontSize: 22, color: c.body }}>New chat</span>
       </div>
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 22, padding: "0 36px 32px", overflow: "hidden" }}>

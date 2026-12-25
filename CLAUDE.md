@@ -52,6 +52,10 @@ Remotion API guidance is in `.claude/skills/remotion-*`. Never commit anything u
 - `speed` (optional, default 1): above 1 the hosts talk faster and the pauses shrink to match. Keep
   lessons at 1. For a trailer or teaser use about 1.15–1.2; higher starts to sound rushed.
 
+`tree` (every file path in a repo) and `repo` (its name) keep a file tree on screen to the left of the slides.
+It opens and lights the files of `module` and `shelf` slides. On other slides a line can do that with `open`,
+a path or a list of paths. Vertical videos leave the tree out.
+
 ## The look
 
 Every video shares the Kumpan look from kumpan.se (`src/brand.tsx`). Keep to it: no new colours,
@@ -154,7 +158,7 @@ mechanism the hosts are describing.
 | `offline` | a Wi-Fi switch that flips off while a task under it keeps going to 100% and gets a check | proof that something runs without a network | `task`; 2 reveals: the switch goes off, then the task finishes two seconds later |
 | `photo` | a photo in a rounded frame that rises in and slowly zooms, with a caption pill that pops in over its corner | people, places, real screenshots | `src` (a file next to `course.json`), `caption?`; reveal 0 brings the photo, reveal 1 the caption. Match a photo's colours to the brand with ImageMagick first if they clash |
 | `erase` | code whose `⟦marked⟧` parts turn red and struck through, then collapse away, and the tab title switches | what a build step removes: TypeScript types, dead code | `code` with `⟦…⟧` marks, `files?: ["greet.ts", "greet.js"]`; 3 reveals: show, mark, erase |
-| `chat` | an assistant's chat window: lilac user bubbles, replies that type in word by word, a status line with a wave through it, tool cards with a filling ring and a rail of steps that tick off on their own (sections pop in as chips under one step) | showing an in-product assistant at work | `items: [{from: "user" \| "bot" \| "status", text, link?}` or `{from: "tool", icon, title, text, steps, sections?, sectionsAt?}]` (≤ 5); one reveal per item |
+| `chat` | an assistant's chat window: lilac user bubbles, replies that type in word by word, a status line with a wave through it, tool cards with a filling ring and a rail of steps that tick off on their own (sections pop in as chips under one step) | showing an in-product assistant at work | `items: [{from: "user" \| "bot" \| "status", text, link?}` or `{from: "tool", icon, title, text, steps, sections?, sectionsAt?}]` (≤ 5), `name?` (the assistant's, default Dash); one reveal per item |
 | `stream` | text arriving chunk by chunk in a dark window; each regex match lights up once it's complete and a chip pops in under the window for it | streaming responses, parsing as data arrives | `text`, `match` (a regex), `chips?: []` (one per match), `title?`; 1 reveal starts the stream |
 | `diff` | two lists side by side joined by dashed lines; same rows fade, edited and added rows turn purple with a note, removed ones get struck out in red | what changed between two versions of a list | `items: [{label, change?: "edited" \| "added" \| "removed", note?}]` (≤ 6), `titles?`; 3 reveals: before, after, judge |
 | `keys` | big keycaps on a lilac base that press down together | keyboard shortcuts | `items: [{keys: ["⌘", "K"], label?}]` (1–3) |
@@ -179,6 +183,8 @@ mechanism the hosts are describing.
 | `sat` | switches over a set of rules; each reveal flips the switches to a new setting, then every rule checks itself, lilac with a check (the literals that make it hold purple) or red with a cross, and a pill counts the rules that hold | satisfiability, constraints, why checking is easy and searching is hard | `vars: []` (≤ 5 names), `clauses: [[1, -2, 3]]` (≤ 4, DIMACS style: k is switch k on, -k is it off), `steps: [{values: [true, false, …]}]`; one reveal per step |
 | `scatter` | dots on a chart card; a fitted line draws itself with an r pill (Pearson's r on the visible dots, computed on screen); steps hide or bring back dots, mark them purple, glide them to new x/y values, or cut along a diagonal | correlations that aren't what they seem: a dropped outlier, the real driver, a filter that creates a pattern | `x`, `y`, `x2?`, `y2?`, `min?: [x, y]` (axis floors, null for automatic), `simulated?`, `points: [{x, y, label?, to?: [x, y]}]` (≤ 60, ≤ 8 labels of ≤ 8 characters), `steps: [{fit?, hide?: [], show?: [], mark?: [], to?, cut?, note?}]` (1–4, no `to` after a `cut`); one reveal per step |
 | `split` | two pooled bars, then a row of bars per group under them where the purple winner swaps sides, then bar thickness and stacked strips by group size | Simpson's paradox: totals that flip once you split by group | `names: [a, b]` (≤ 14 characters), `groups: [{label, counts: [[hits, total], [hits, total]]}]` (2–6, short labels), `unit?`, `by?` (≤ 30 characters), `count?` (noun for the sizes); rates come from the counts; 3 reveals: totals, split, weights |
+| `module` | one file: a sentence about its job, its most important lines of code, then "Used by" and "Talks to" cards joined to it by arrows | a tour of a codebase, in a course with a `tree` | `file`, `does`, `code?` (≤ 8 lines), `line?`, `highlight?`, `from?` and `to?`: `[{file, note}]` or `[{name, icon, note}]` for something outside the repo (≤ 3 each); reveals: the sentence with the code, one per highlight, the cards |
+| `shelf` | cards of small files, the newest one purple | several small files or folders that belong together, in a course with a `tree` | `items: [{file, does, also?: [], name?}]` (≤ 8); `also` lights more files in the tree |
 
 Beside bullets, code-like visuals (`code`, `terminal`, `browser`, `erase`, `prompt`, `stream`, `chat`) get a wider column and the
 bullets get slightly smaller text.
